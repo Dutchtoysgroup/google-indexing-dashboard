@@ -1,485 +1,261 @@
+<div align="center">
+
+<img src="public/logo.svg" width="76" alt="EXIT Toys">
+
 # Google Indexing Dashboard
 
-> **Productie sinds 18 september 2026:** dashboard op Azure App Service
-> `dtg-google-indexing-dashboard-weu` in `Marketing-Dashboard-RG`, data in
-> `dtg_data.app_indexing` op de centrale Azure PostgreSQL-server. De oude
-> Vercel-URL verwijst door naar Azure. De Neon- en Vercel-installatiestappen
-> verderop beschrijven alleen de oorspronkelijke opzet en mogen niet meer voor
-> productie worden gebruikt. Deploy loopt via `.github/workflows/deploy-azure.yml`.
+**Volg de indexering van al je webshops in één overzicht.**<br>Vergelijk landen, onderzoek individuele URL’s en ontvang een rapport op vaste dagen.
 
-Een dashboard om de Google-indexeringsstatus van één of meerdere webshops in de gaten te houden. Het laat per webshop en per dag zien welke URLs in Google staan, welke (nog) niet, hoeveel indexeringsverzoeken er zijn verstuurd en hoe de coverage zich over de tijd ontwikkelt. Ook kan het dashboard automatisch e-mailrapporten versturen.
+[Installatie](#4-installatie) · [Google Indexing Tool](https://github.com/Dutchtoysgroup/google-indexing-tool) · [Changelog](CHANGELOG.md) · [Bijdragen](#9-ontwikkeling) · [Beveiliging](SECURITY.md)
 
-Dit is **alleen het dashboard** — het visualiseert data die door een aparte pipeline wordt verzameld. De pipeline scant je sitemaps, controleert de indexeringsstatus via de Google URL Inspection API en stuurt indexeringsverzoeken via de Google Indexing API.
+![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs) ![React 19](https://img.shields.io/badge/React-19-20232A?logo=react) ![TypeScript 6](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white) ![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4-0B1120?logo=tailwindcss) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white) ![Azure App Service](https://img.shields.io/badge/Azure-App_Service-0078D4) [![Licentie MIT](https://img.shields.io/badge/Licentie-MIT-557536)](LICENSE)
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/overzicht-donker.png">
+  <img src="docs/overzicht.png" alt="Dashboard met de indexeringstrend over 30 dagen en een verdeling van 3.700 fictieve URL’s over drie statussen." width="100%">
+</picture>
+
+</div>
+
+<sub>Beide schermafbeeldingen tonen de echte interface met fictieve webshops en voorbeeldcijfers.</sub>
 
 ## Inhoudsopgave
 
-1. [Wat heb je nodig?](#1-wat-heb-je-nodig)
-2. [Hoe werkt het globaal?](#2-hoe-werkt-het-globaal)
-3. [Stap-voor-stap installatie](#3-stap-voor-stap-installatie)
-4. [Webshops configureren](#4-webshops-configureren)
-5. [Branding (logo, naam, kleuren)](#5-branding-logo-naam-kleuren)
-6. [E-mailrapporten instellen](#6-e-mailrapporten-instellen)
-7. [Pipeline koppelen (handmatige trigger)](#7-pipeline-koppelen-handmatige-trigger)
-8. [Deployen op Vercel](#8-deployen-op-vercel)
-9. [Database-migraties](#9-database-migraties)
-10. [Veelvoorkomende problemen](#10-veelvoorkomende-problemen)
-11. [Lokaal ontwikkelen](#11-lokaal-ontwikkelen)
-
----
-
-## 1. Wat heb je nodig?
-
-Voor je begint, regel je deze accounts en gegevens. Alles is gratis te beginnen:
-
-| Wat | Waarvoor | Waar |
+| Kennismaken | Aan de slag | Naslag |
 |---|---|---|
-| **Google Cloud project** | Om de Google Indexing API en URL Inspection API te kunnen gebruiken (deze hoort bij de pipeline, niet het dashboard zelf) | https://console.cloud.google.com |
-| **Google Search Console** | Je webshop(s) moeten geverifieerde properties zijn | https://search.google.com/search-console |
-| **Neon Postgres database** | Hier slaat het dashboard alle data op | https://neon.tech |
-| **Vercel account** | Om het dashboard te hosten | https://vercel.com |
-| **GitHub account** | Om de code op te slaan en (optioneel) de pipeline-workflow vanuit het dashboard te triggeren | https://github.com |
-| **SMTP-server of maildienst** *(optioneel)* | Om e-mailrapporten te versturen, bijv. Azure Communication Services, Microsoft 365, Brevo of Postmark | — |
-
-Daarnaast heb je op je computer nodig:
-
-- **Node.js 20 of nieuwer** — download via https://nodejs.org
-- **Git** — meestal al geïnstalleerd op Mac/Linux; voor Windows: https://git-scm.com
-- Een editor zoals **VS Code** (https://code.visualstudio.com)
+| [1. Rondleiding](#1-rondleiding) | [4. Installatie](#4-installatie) | [7. E-mailrapporten](#7-e-mailrapporten) |
+| [2. Cijfers lezen](#2-cijfers-lezen) | [5. Database](#5-database) | [8. Automatisering](#8-automatisering) |
+| [3. Projectstructuur](#3-projectstructuur) | [6. Eigen webshops](#6-eigen-webshops) | [9. Ontwikkeling](#9-ontwikkeling) |
 
 ---
 
-## 2. Hoe werkt het globaal?
+## 1. Rondleiding
 
-```
-┌─────────────────┐     ┌──────────────┐     ┌─────────────────┐
-│   Pipeline      │     │   Database   │     │   Dashboard     │
-│ (apart project) │ ──▶ │   (Neon)     │ ◀── │ (dit project)   │
-│                 │     │              │     │                 │
-│ Scant sitemaps  │     │ Slaat URLs,  │     │ Toont grafieken │
-│ → Google APIs   │     │ snapshots en │     │ Stuurt mails    │
-│ → schrijft DB   │     │ logs op      │     │ Triggert runs   │
-└─────────────────┘     └──────────────┘     └─────────────────┘
-```
+De [Google Indexing Tool](https://github.com/Dutchtoysgroup/google-indexing-tool) leest sitemaps en vraagt de indexstatus op bij Google. Dit dashboard leest de resultaten uit dezelfde PostgreSQL-database. Je hebt dus geen Google-sleutel nodig in de webapp.
 
-- De **pipeline** is een los Python-project dat dagelijks draait. Die schrijft naar dezelfde Neon-database.
-- Het **dashboard** (dit project) is een Next.js website die uit dezelfde database leest en alles overzichtelijk presenteert.
-- Beide werken alleen samen als ze met dezelfde database verbonden zijn.
+| Pagina | Wat kun je er doen? |
+|---|---|
+| **Dashboard** | Volg de trend over 30 dagen, vergelijk webshops en bekijk welke redenen Google geeft voor ontbrekende pagina’s. |
+| **Webshop** | Filter de URL-lijst op paginatype en resultaat. Controleer wanneer een URL voor het laatst is geïnspecteerd. |
+| **Prioriteit** | Plak URL’s of upload een lijst. Bekijk de wachtrij en de ingestelde volgorde per paginatype. |
+| **Instellingen** | Beheer ontvangers, kies rapportmomenten, controleer verzendingen en start desgewenst een pipeline via GitHub Actions. |
+| **Uitleg** | Zoek de betekenis van begrippen en statussen op. |
 
----
+### Van een dalende grafiek naar één pagina
 
-## 3. Stap-voor-stap installatie
+1. Kijk of het aantal URL’s is gestegen. Een nieuwe collectie kan het percentage tijdelijk laten dalen.
+2. Open de webshop met de grootste verandering. Vergelijk **Niet gecheckt** met **Niet geïndexeerd**.
+3. Filter de tabel op het relevante paginatype en bekijk de laatste inspectie. Zoek bij twijfel de reden en canonical op in het [runrapport van de tool](https://github.com/Dutchtoysgroup/google-indexing-tool#6-eerste-meting).
 
-### 3.1 Code naar je computer halen
+<details>
+<summary><b>Bekijk het detail van de Nederlandse voorbeeldwinkel</b></summary>
 
-1. Open een terminal.
-2. Maak een lege map aan op een plek waar je projecten staan, bijvoorbeeld in je Documenten-map.
-3. Clone de repository naar die map:
-   ```bash
-   git clone <URL-van-de-repo> google-indexing-dashboard
-   cd google-indexing-dashboard
-   ```
-4. Installeer de afhankelijkheden:
-   ```bash
-   npm install
-   ```
-   Dit kan een paar minuten duren. Klaar als de prompt weer terug is.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/winkel-donker.png">
+  <img src="docs/winkel.png" alt="Nederland met 1.420 geïndexeerde URL’s, 104 andere resultaten en 76 nog niet gecontroleerde URL’s." width="100%">
+</picture>
 
-### 3.2 Database aanmaken (Neon)
+</details>
 
-1. Ga naar https://neon.tech en maak een gratis account.
-2. Klik op **Create Project**. Kies een regio dichtbij (bijv. *Europe (Frankfurt)*) en een naam zoals `indexing-dashboard`.
-3. Na het aanmaken zie je een **Connection string**. Die ziet er ongeveer zo uit:
-   ```
-   postgresql://neondb_owner:wachtwoord@ep-iets-xxx.eu-central-1.aws.neon.tech/neondb?sslmode=require
-   ```
-4. Kopieer die string — die heb je zo nodig.
+## 2. Cijfers lezen
 
-### 3.3 Env-bestand invullen
+Het openingsscherm telt alle actieve sitemap-URL’s samen. De grootste webshop weegt daardoor zwaarder mee dan de kleinste.
 
-1. Kopieer het voorbeeldbestand:
-   ```bash
-   cp .env.example .env.local
-   ```
-2. Open `.env.local` in je editor. Vul minstens deze velden in:
-   - `DATABASE_URL` → de Neon connection string uit stap 3.2.
-   - `NEXT_PUBLIC_BRAND_NAME` → de naam van je merk (bijv. `"Acme"`).
-   - `NEXT_PUBLIC_BRAND_SHORT` → een kortere versie voor labels (bijv. `"Acme"`).
-   - `NEXT_PUBLIC_SHOPS_CONFIG` → de webshop-lijst, zie [§4](#4-webshops-configureren).
-   - `NEXT_PUBLIC_BASE_URL` → laat lokaal staan op `http://localhost:3000`.
-3. Sla het bestand op.
+| Voorbeeld | Hoe lees je dit? |
+|---|---|
+| **3.700 URL’s** | URL’s die nog in de sitemaps staan. Verdwenen URL’s tellen niet mee. |
+| **3.080 geïndexeerd** | De laatst bekende inspectie gaf `PASS`. |
+| **340 niet geïndexeerd** | Er is een ander resultaat dan `PASS`. Controleer de reden, bijvoorbeeld een andere canonical. |
+| **280 niet gecheckt** | Er ontbreekt nog een inspectieresultaat. |
+| **83,2% coverage** | 3.080 gedeeld door 3.700. Ook de 280 nog niet gecontroleerde URL’s tellen mee in de noemer. |
 
-### 3.4 Database-tabellen aanmaken
+**Laatste update** is het laatste tijdstip uit `api_log`. De trend gebruikt opgeslagen dagstanden. Een dagstand kan inspecties van eerdere dagen bevatten. Raadpleeg voor het slagen van een volledige run het rapport van de pipeline.
 
-Het dashboard heeft een paar tabellen nodig. Voer alle SQL-bestanden uit de `migrations/`-map in volgorde uit op je Neon-database. Zie [§9](#9-database-migraties) voor twee manieren om dat te doen.
+> [!NOTE]
+> Een API-verzoek telt als activiteit. Alleen URL Inspection levert de gemeten indexstatus. Prioriteit geeft geen garantie op opname in Google. De gekoppelde tool sluit productpagina’s uit van meldingen via de [Indexing API](https://developers.google.com/search/apis/indexing-api/v3/using-api).
 
-> **Let op:** de pipeline maakt zelf nog meer tabellen aan (zoals `urls`, `snapshots`, `api_log`). Pas wanneer de pipeline minimaal één keer heeft gedraaid, zie je echte data op het dashboard.
+## 3. Projectstructuur
 
-### 3.5 Dashboard starten
+| Onderdeel | Waar vind je het? |
+|---|---|
+| Overzicht, detailpagina’s en instellingen | [src/app/](src/app) |
+| Grafieken, filters en formulieren | [src/components/](src/components) |
+| PostgreSQL-verbinding en metingen | [src/lib/db.ts](src/lib/db.ts) |
+| Winkelinstellingen | [src/lib/shops.ts](src/lib/shops.ts) |
+| Prioriteitslijst | [src/lib/priority.ts](src/lib/priority.ts) |
+| Rapporten, SMTP en afleverstatus | [src/lib/email/](src/lib/email) |
+| Handmatige start | [src/lib/github-trigger.ts](src/lib/github-trigger.ts) |
+| Azure-taak voor e-mail | [webjobs/email-scheduler/](webjobs/email-scheduler) |
 
-```bash
-npm run dev
-```
+## 4. Installatie
 
-Open https://localhost:3000 in je browser. Als alles klopt zie je het dashboard. Bij een nieuwe database zie je de melding *"Nog geen data"* — dat is correct, totdat de pipeline data heeft geschreven.
+Gebruik Node.js 22, npm, Git en een PostgreSQL-server met een vertrouwd TLS-certificaat. Start met de [pipeline-installatie](https://github.com/Dutchtoysgroup/google-indexing-tool#4-installatie) als je nog geen metingen hebt.
 
----
-
-## 4. Webshops configureren
-
-Het dashboard moet weten welke webshops er zijn en hoe ze heten. Dat regel je via de env-variabele `NEXT_PUBLIC_SHOPS_CONFIG`. De waarde is een JSON-array — één regel, op één lijn:
-
-```bash
-NEXT_PUBLIC_SHOPS_CONFIG='[{"id":"acme_nl","name":"Nederland","flag":"🇳🇱","domain":"acme.nl"},{"id":"acme_de","name":"Deutschland","flag":"🇩🇪","domain":"acme.de"}]'
+```sh
+git clone https://github.com/Dutchtoysgroup/google-indexing-dashboard.git
+cd google-indexing-dashboard
+npm ci
+npm test
+umask 077
+cp .env.example .env.local
 ```
 
-Per webshop vul je vier velden in:
+Vervang in `.env.local` de voorbeeldverbinding en authenticatiemethode uit [`.env.example`](.env.example) door die van je eigen database. Onderstaand voorbeeld gebruikt wachtwoordauthenticatie en één winkel.
 
-| Veld | Wat | Voorbeeld |
+```dotenv
+DATABASE_URL="postgresql://gebruiker:wachtwoord@db.example.org:5432/indexing"
+DATABASE_AUTH=""
+NEXT_PUBLIC_BRAND_NAME="Mijn winkel"
+NEXT_PUBLIC_BRAND_SHORT="Winkel"
+NEXT_PUBLIC_BASE_URL="http://localhost:3000"
+NEXT_PUBLIC_SHOPS_CONFIG='[{"id":"voorbeeld_nl","name":"Nederland","flag":"🇳🇱","domain":"www.example.org"}]'
+```
+
+Richt [de database](#5-database) in en start de app.
+
+```sh
+npm run dev -- --hostname 127.0.0.1
+```
+
+Open [het lokale dashboard](http://127.0.0.1:3000) en controleer [de databaseverbinding](http://127.0.0.1:3000/api/health). De gezondheidscontrole telt alle rijen in `urls`, inclusief eerder verwijderde URL’s. Het overzicht filtert die laatste groep weg.
+
+> [!IMPORTANT]
+> De app heeft geen eigen inlogscherm. Scherm de volledige installatie en de beheer-API’s af met toegangscontrole op je hostingplatform. `CRON_SECRET` beschermt alleen de mailtaak. Gebruik `NEXT_PUBLIC_` uitsluitend voor gegevens die bezoekers mogen zien.
+
+## 5. Database
+
+Het dashboard gebruikt altijd het PostgreSQL-schema **`app_indexing`**. De verbinding controleert het TLS-certificaat. Voor Azure met `DATABASE_AUTH=entra` gebruik je een wachtwoordloze URL en een identiteit met toegang tot dit schema.
+
+| Functie | Benodigde tabellen | Herkomst |
 |---|---|---|
-| `id` | Unieke interne naam. **Moet exact gelijk zijn aan de `shop_id` die de pipeline in de database schrijft.** | `acme_nl` |
-| `name` | Hoe de shop op het dashboard verschijnt | `Nederland` |
-| `flag` | Een emoji-vlag (of ander icoon) | `🇳🇱` |
-| `domain` | Het domein (zonder `https://`) | `acme.nl` |
+| Overzicht en trends | `urls`, `api_log`, `daily_snapshots` | Python-pipeline |
+| Prioriteit | `priority_urls`, `push_priority` | [004](migrations/004_priority_urls.sql) en [005](migrations/005_push_priority.sql) |
+| Instellingen | `email_schedules`, `email_log`, `email_subscribers`, `email_subscriber_schedules` | [001](migrations/001_email_tables.sql), [002](migrations/002_email_subscribers.sql) en [003](migrations/003_subscriber_schedules.sql) |
+| Geplande aflevering | `email_runs` en `email_deliveries` | Platformmigratie V135 |
 
-> **Tip:** zet exact dezelfde waarde lokaal in `.env.local` én op Vercel (Settings → Environment Variables → voor zowel Production als Preview én Development). Anders zie je in productie geen shops.
+### Nieuwe, eigen installatie
 
-Na een wijziging moet je het dashboard opnieuw starten (`Ctrl+C`, dan `npm run dev`) of op Vercel een nieuwe deploy triggeren. De waarde wordt namelijk bij het bouwen ingebakken.
+1. Laat de Python-tool de basistabellen in `app_indexing` aanmaken. Voer een scan en inspectie uit. Voor de trend heb je ook een volledige `run` nodig.
+2. Voer voor de extra tabellen onderstaande opdrachten uit vanuit de dashboardmap. De shellvariabele `DATABASE_URL` moet je apart instellen. `psql` leest `.env.local` niet.
+3. Schakel de mailtaak pas in als ook de tabellen voor aflevering aanwezig zijn.
+
+```sh
+# Alleen voor een eigen database, nadat app_indexing is aangemaakt.
+export PGOPTIONS='-c search_path=app_indexing'
+for file in migrations/00[1-5]_*.sql; do
+  psql "${DATABASE_URL:?Stel DATABASE_URL in}" -v ON_ERROR_STOP=1 -f "$file" || break
+done
+```
+
+<details>
+<summary><b>V135 voor geplande e-mail en bestaande productieomgevingen</b></summary>
+
+Op het centrale DTG-dataplatform worden schemawijzigingen beheerd via platformmigraties. Voer de historische bestanden uit `migrations/` daar niet opnieuw uit. Voor geplande mail moet `V135__indexing_email_deliveries.sql` vóór de app-deploy zijn toegepast.
+
+Voor een eigen installatie staat de [SQL-definitie van V135](tests/fixtures/V135__indexing_email_deliveries.sql) als testfixture in deze repository. Neem voor een nieuw schema de tabel- en indexdefinities over na 001–003. Vervang de afsluitende organisatiespecifieke `GRANT` door rechten voor je eigen applicatierol. De [databasetest](tests/email-deliveries.test.mjs) laat zien hoe een lege testdatabase wordt ingericht.
+
+</details>
+
+## 6. Eigen webshops
+
+Voeg per webshop een object toe aan `NEXT_PUBLIC_SHOPS_CONFIG`. De lijst bepaalt de weergavenaam, vlag en domeinkoppeling. De metingen zelf komen uit de database.
+
+```json
+[
+  {"id":"voorbeeld_nl","name":"Nederland","flag":"🇳🇱","domain":"www.example.org"},
+  {"id":"voorbeeld_de","name":"Duitsland","flag":"🇩🇪","domain":"www.example.de"}
+]
+```
+
+Gebruik exact dezelfde `id` als `shop_id` in de pipeline. Geef bij `domain` de hostnaam zonder protocol of pad op. Herstart de ontwikkelserver na wijzigingen. Voor een productieversie stel je de publieke variabelen al tijdens de build in.
+
+<details>
+<summary><b>Merknaam, logo en kleuren vervangen</b></summary>
+
+- `NEXT_PUBLIC_BRAND_NAME` en `NEXT_PUBLIC_BRAND_SHORT` bepalen onder meer de paginatitel en appnaam.
+- Vervang [het logo](public/logo.svg), de [mailafbeelding](public/logo-email.png), de app-iconen in [public/](public) en [het favicon](src/app/favicon.ico).
+- Bewerk de kleurvariabelen voor beide thema’s in [globals.css](src/app/globals.css). Bekijk ook de grafieken en een voorbeeldmail.
+- Gebruik als `NEXT_PUBLIC_BASE_URL` de volledige URL van je eigen installatie. Controleer of rapportlinks en afmeldlinks vanaf het apparaat van de ontvanger werken.
+
+</details>
+
+## 7. E-mailrapporten
+
+1. Configureer `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` en `SMTP_PASSWORD`. Normaal gebruikt poort 587 STARTTLS en 465 impliciete TLS. Met `SMTP_SECURE` kun je dit expliciet instellen.
+2. Stel `EMAIL_FROM` en eventueel `EMAIL_FROM_NAME` in. Zonder eigen waarden gebruikt de app het SMTP-account en de merknaam als terugval.
+3. Maak bij **Instellingen** een planning aan en koppel je testadres. Controleer de testmail voordat je meer ontvangers toevoegt.
+4. Configureer de scheduler met `NEXT_PUBLIC_BASE_URL` en een eigen geheim in `CRON_SECRET`.
+
+De [Azure WebJob](webjobs/email-scheduler/settings.job) roept elk kwartier `GET /api/cron/email-scheduler` aan met `Authorization: Bearer <CRON_SECRET>`. De planning volgt `Europe/Amsterdam`. Voor een rapport van 07.10 uur komt de eerste controle normaal om 07.15 uur. Het verzendvenster blijft één uur open.
+
+<details>
+<summary><b>Mislukte of onzekere leveringen onderzoeken</b></summary>
+
+Eén rapport per planning en kalenderdag wordt vastgelegd in `email_runs`. De inhoud en status per ontvanger staan in `email_deliveries`. Een tweede proces slaat een actieve planning over met `busy`.
+
+| Status | Afhandeling |
+|---|---|
+| `sent` | Afgeleverd aan de mailserver. Deze ontvanger krijgt geen tweede poging. |
+| `failed` | Aantoonbare afwijzing of mislukking vóór verzending. Na minimaal vijf minuten kan de volgende taak dezelfde inhoud opnieuw aanbieden. |
+| `sending` of `uncertain` | De server kan de mail al hebben aangenomen. Bij herstel wordt een onvoltooide verzending onzeker en volgt geen automatische herhaling. |
+| `cancelled` | De ontvanger is afgemeld. |
+
+```sql
+SELECT schedule_id, period, recipient, status, attempts, attempted_at, error
+FROM app_indexing.email_deliveries
+WHERE status NOT IN ('sent', 'cancelled')
+ORDER BY period DESC, schedule_id;
+```
+
+Controleer bij `uncertain` de logs van de mailprovider. Alleen bij bewezen acceptatie zet beheer de levering op `sent` met `sent_at`. Alleen bij bewezen weigering mag deze terug naar `failed`. Gebruik bij handmatig herstel dezelfde transactievergrendeling `pg_advisory_xact_lock(20261013, schedule_id)` en leg het bewijs vast in `error`. Zonder bewijs blijft de status onzeker.
+
+Herhalingen kunnen ook buiten het eerste uur plaatsvinden. Een uitgeschakelde planning pauzeert ze. De rapportperiode schuift pas door als alle ontvangers zijn verwerkt of afgemeld.
+
+</details>
+
+## 8. Automatisering
+
+### De pipeline starten vanuit het dashboard
+
+De knop **Start nu** bij Instellingen vraagt GitHub Actions om een workflow te starten. Deze functie is optioneel.
+
+| Variabele | Waarde |
+|---|---|
+| `GITHUB_PAT` | Fine-grained token voor de pipeline-repository met Actions-lees- en schrijfrechten |
+| `GITHUB_TRIGGER_REPO` | `eigenaar/repository` |
+| `GITHUB_TRIGGER_WORKFLOW` | Standaard `daily-indexing.yml`, met `workflow_dispatch` |
+| `GITHUB_TRIGGER_REF` | Standaard `main` |
+
+Bij de [bijbehorende workflow](https://github.com/Dutchtoysgroup/google-indexing-tool/blob/main/.github/workflows/daily-indexing.yml) start GitHub een Azure WebJob. Raadpleeg het pipeline-rapport om te zien of alle webshops zijn verwerkt.
+
+### Publiceren
+
+De [Azure-workflow](.github/workflows/deploy-azure.yml) bouwt op Node.js 22 en bundelt de standalone app, statische bestanden, publieke assets en mailtaak. Een push naar `main` kan de deployment starten. Pas bij een eigen fork eerst de Azure-doelen, de publieke URL, `INDEXING_SHOPS_CONFIG` en `AZURE_WEBAPP_PUBLISH_PROFILE` aan. [vercel.json](vercel.json) bevat doorverwijzingen naar de bestaande Azure-omgeving.
+
+## 9. Ontwikkeling
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+De basistests sturen geen echte mail. Met `INDEXING_TEST_DATABASE=1 npm test` test je ook gelijktijdige verzendingen en herstel. De suite maakt hiervoor een tijdelijke database op de lokale PostgreSQL-socket `/tmp:5432` met de huidige OS-gebruiker en ruimt die na afloop op.
+
+### Problemen oplossen
+
+| Signaal | Controle |
+|---|---|
+| `Database niet beschikbaar` | Controleer de host, het vertrouwde certificaat, `DATABASE_AUTH`, de rechten en het schema. Test `/api/health`. |
+| `Nog geen data` | Controleer of de pipeline actieve URL’s heeft opgeslagen in dezelfde database en hetzelfde schema. |
+| Grafiek verandert nog niet | Controleer `daily_snapshots`. De metingen kunnen vijf minuten in de cache blijven. |
+| Shop-ID in plaats van een naam | Vergelijk `NEXT_PUBLIC_SHOPS_CONFIG` met de sleutel uit de pipeline. Bouw opnieuw na een wijziging. |
+| Mailtaak geeft 503 of 401 | Buiten development betekent 503 bij ontbrekende configuratie dat het cron-geheim ontbreekt. Controleer bij 401 de Bearer-header. |
+| Handmatige start lukt niet | Controleer tokenrechten, repository, branch, bestandsnaam en `workflow_dispatch`. |
+
+**Bijdragen** — Beschrijf in een pull request wat er voor de gebruiker verandert. Voeg bij visuele wijzigingen beelden in beide thema’s toe met fictieve data. Meld beveiligingsproblemen privé volgens [SECURITY.md](SECURITY.md).
 
 ---
 
-## 5. Branding (logo, naam, kleuren)
-
-### Naam aanpassen
-
-Verander `NEXT_PUBLIC_BRAND_NAME` en `NEXT_PUBLIC_BRAND_SHORT` in je env-bestand. Deze namen verschijnen in:
-
-- de paginatitel in de browser
-- de naam van de PWA op je telefoon
-- de afzender en de footer van de e-mailrapporten
-- het onderwerp van de mailrapporten (gebruikt `BRAND_SHORT`)
-
-### Logo vervangen
-
-Vervang deze bestanden in de map `public/` door je eigen versies (zelfde bestandsnamen aanhouden):
-
-| Bestand | Waar gebruikt | Aanbevolen formaat |
-|---|---|---|
-| `public/logo.svg` | Het hoofdlogo bovenin het dashboard | SVG, ongeveer 70 × 52 px |
-| `public/logo-email.png` | Het logo bovenin de e-mailrapporten | PNG, 70 × 52 px (transparante achtergrond) |
-| `public/favicon.png` | Het tabblad-icoontje | PNG, 192 × 192 px |
-| `public/icon-192.png` | PWA-icoontje (klein) | PNG, 192 × 192 px |
-| `public/icon-512.png` | PWA-icoontje (groot) | PNG, 512 × 512 px |
-| `public/apple-icon.png` | Icoon voor iPhone home-screen | PNG, 180 × 180 px |
-
-### Kleuren aanpassen
-
-De huisstijlkleuren staan in [`src/app/globals.css`](src/app/globals.css). Helemaal bovenaan zie je dit blokje:
-
-```css
-:root {
-  --brand-green: #6B8E23;
-  --brand-green-light: #8AAD3A;
-  --brand-green-dark: #4A6318;
-  --brand-green-50: #F4F7EC;
-  --brand-green-100: #E3ECCC;
-  --brand-green-200: #C8D99A;
-  /* ... */
-  --header-bg: #1A2E05;
-}
-```
-
-Pas deze hex-waarden aan naar de kleuren van je eigen merk. Onder `[data-theme="dark"]` staat dezelfde set voor dark mode — die kun je apart afstemmen. De variabele-namen (`--brand-green`, `--brand-green-dark`, etc.) hoef je niet te veranderen; ze beschrijven gewoon welke rol de kleur heeft (primair, donker, accent), niet welke kleur het móét zijn.
-
----
-
-## 6. E-mailrapporten instellen
-
-Het dashboard kan dagelijks of wekelijks een rapport-e-mail versturen met de belangrijkste cijfers. Dit verloopt via een SMTP-server naar keuze; het dashboard is niet aan één provider gebonden.
-
-### 6.1 SMTP-gegevens regelen
-
-Vraag bij je maildienst de SMTP-host, poort, gebruikersnaam en het wachtwoord
-(of de API-sleutel die als wachtwoord dient) op, en een afzenderadres dat de
-dienst mag versturen. Zet SPF/DKIM voor dat domein goed, anders belanden de
-rapporten in de spam.
-
-### 6.2 Env-vars invullen
-
-In `.env.local` en de Azure App Service-instellingen:
-
-```bash
-SMTP_HOST="smtp.jouwprovider.nl"
-SMTP_PORT="587"
-SMTP_USER="gebruikersnaam"
-SMTP_PASSWORD="wachtwoord-of-api-sleutel"
-EMAIL_FROM="rapport@jouwdomein.nl"
-CRON_SECRET="een-willekeurige-lange-string"
-```
-
-`SMTP_PORT` is standaard `587` (STARTTLS); bij `465` wordt implicit TLS gebruikt.
-Met `SMTP_SECURE="true"` of `"false"` forceer je dat zelf. `EMAIL_FROM` valt
-terug op `SMTP_USER` als het leeg is. Laat `SMTP_USER` leeg voor een relay
-zonder authenticatie.
-
-`CRON_SECRET` beveiligt `/api/cron/email-scheduler`. De scheduler stuurt
-`Authorization: Bearer <CRON_SECRET>`; de route vergelijkt dit constant-time.
-Op Azure staat het secret in de App Service-instellingen en gebruikt de
-meegeleverde WebJob dezelfde waarde. Genereer een willekeurige string, bijv. via:
-
-```bash
-openssl rand -hex 32
-```
-
-In productie is een niet-leeg secret verplicht. Ontbreekt het of bestaat het
-alleen uit witruimte, dan geeft de route HTTP 503 (`cron_not_configured`),
-zonder schedules op te halen of mails te verwerken. Een ontbrekende of onjuiste
-Authorization-header geeft HTTP 401. Alleen bij expliciet
-`NODE_ENV=development` kan de route zonder geconfigureerd secret worden getest;
-als er lokaal wel een secret staat, is authenticatie ook daar verplicht.
-
-`npm test` controleert dit met de echte routehandler en nagebootste database- en
-mailfuncties; de tests versturen geen e-mails.
-
-### 6.3 Schedule en abonnees aanmaken
-
-1. Open het dashboard in je browser.
-2. Ga naar **Instellingen**.
-3. Voeg onder *E-mail* één of meerdere abonnees toe (e-mailadressen).
-4. Maak een schedule (bijv. dagelijks om 07:00, of wekelijks op maandag).
-5. Klik op *Testmail versturen* om te kijken of alles werkt.
-
-### 6.4 Scheduler op Azure
-
-De Azure-deploy bundelt de WebJob in [`webjobs/email-scheduler`](webjobs/email-scheduler).
-`settings.job` bevat het tijdschema: elk kwartier, in UTC. Een planning gaat uit
-bij de eerste run vanaf de gekozen tijd (Europe/Amsterdam) tot een uur later, dus
-elke HH:MM werkt in zomer- én wintertijd; `email_runs` voorkomt een tweede
-verzending binnen dezelfde dag. `run.js` roept de cronroute aan met
-`NEXT_PUBLIC_BASE_URL` en `CRON_SECRET` uit de App Service-instellingen. De WebJob
-stopt met een fout als een van deze instellingen ontbreekt, de route een
-foutstatus teruggeeft of leveringen mislukt/onzeker zijn. De route zelf controleert het secret ook, zodat directe
-verzoeken zonder geldige authenticatie geen mailrun kunnen activeren.
-
-### 6.5 Afzonderlijke leveringen en retries
-
-Vereist platformmigratie `V135__indexing_email_deliveries.sql` uit
-`Dutchtoysgroup/dtg-data-platform`, toegepast vóór de app-deploy. Productietabellen
-staan in `app_indexing`; voer historische lokale migraties hier niet opnieuw uit.
-
-- `email_runs` reserveert één rapport per planning en Nederlandse kalenderdag.
-  `email_deliveries` heeft een unieke sleutel op planning, dag en genormaliseerd
-  e-mailadres. De ontvangers, onderwerp en gerenderde inhoud worden samen opgeslagen.
-- Een PostgreSQL-sessielock blijft gedurende de verwerking van een planning vast.
-  Een gelijktijdig cronrequest slaat die planning over (`busy`). Vóór SMTP wordt
-  elke claim duurzaam als `sending` vastgelegd. Een afgebroken databaseverbinding
-  maakt die levering dus niet opnieuw beschikbaar.
-- Succesvolle leveringen blijven `sent`. Expliciete SMTP-afwijzingen en aantoonbare fouten
-  vóór het verzenden worden `failed`; de volgende cronrun probeert alleen die
-  ontvangers opnieuw, met minimaal vijf minuten tussen pogingen. Retries gelden
-  ook buiten het oorspronkelijke planningsuur en gebruiken exact de bewaarde inhoud.
-  Uitgeschakelde planningen pauzeren ook retries; afgemelde ontvangers worden overgeslagen.
-- `last_sent_at` schuift pas op als alle leveringen van de rapportperiode zijn
-  verzonden of wegens afmelding geannuleerd. Het tijdstip van het rapport wordt
-  gebruikt, zodat een late retry de rapportperiode niet laat verspringen.
-  Een nieuw rapport begint bij het vorige bewaarde rapport, ook als er nog een
-  individuele retry openstaat. Oude retries blijven onafhankelijk bewaard.
-- SMTP kent geen transactie met PostgreSQL. Na een crash of een verbroken SMTP-
-  verbinding ná DATA kan acceptatie onbekend zijn. `sending` wordt bij herstel
-  `uncertain`; deze status wordt **nooit automatisch opnieuw verstuurd**. De cron-
-  respons bevat aantallen en de WebJob meldt de planning als aandachtspunt.
-
-Beheer kan open leveringen inspecteren met `SELECT schedule_id, period, recipient,
-status, attempts, attempted_at, error FROM app_indexing.email_deliveries WHERE
-status NOT IN ('sent', 'cancelled')`. Voor herstel van `uncertain`: controleer eerst
-SMTP-providerlogs/verzendbewijs. Markeer bij bewezen acceptatie `sent` met `sent_at`;
-zet alleen bij bewezen niet-acceptatie terug naar `failed`. Houd hierbij dezelfde
-transactielock (`pg_advisory_xact_lock(20261013, schedule_id)`) vast en leg het bewijs
-vast in `error`. Zonder bewijs blijft de levering onzeker. Een volgende cronrun
-rondt de periode af of probeert de vrijgegeven levering opnieuw.
-
-De regressietests versturen geen echte mail. `npm test` test authenticatie en
-WebJob-foutmeldingen. Voor de concurrency-, retry- en crashtests op macOS:
-`INDEXING_TEST_DATABASE=1 npm test`. Dit maakt en verwijdert een wegwerpdatabase
-op PostgreSQL via `/tmp:5432` onder de huidige OS-gebruiker; productie-credentials
-worden niet gelezen. De fixture in `tests/fixtures/` is de exacte, via SHA-256
-gecontroleerde kopie van V135; alleen de productie-role-grant wordt lokaal overgeslagen.
-
----
-
-## 7. Pipeline koppelen (handmatige trigger)
-
-Op de pagina **Instellingen** zit een knop *"Start nu"* waarmee je de pipeline-workflow op GitHub Actions handmatig kunt starten. Dit is optioneel — als je deze niet invult is de knop simpelweg uitgeschakeld.
-
-Wat je nodig hebt:
-
-1. Een GitHub repo waarin je pipeline staat met een GitHub Actions workflow (bijv. `.github/workflows/daily-indexing.yml`) die `workflow_dispatch` als trigger heeft.
-2. Een **fine-grained personal access token**:
-   - Ga naar https://github.com/settings/personal-access-tokens.
-   - *Generate new token*, geef toegang tot alleen die ene repo.
-   - Onder *Repository permissions* → *Actions* → **Read and write**.
-   - Onder *Repository permissions* → *Metadata* → **Read-only** (verplicht voor toegang).
-3. Vul deze env vars in:
-   ```bash
-   GITHUB_PAT="ghp_xxxxxxxxxxxx"
-   GITHUB_TRIGGER_REPO="eigenaar/repo-naam"
-   GITHUB_TRIGGER_WORKFLOW="daily-indexing.yml"
-   GITHUB_TRIGGER_REF="main"
-   ```
-
-Na een redeploy verschijnt de knop op de Instellingen-pagina.
-
----
-
-## 8. Deployen op Vercel
-
-### 8.1 Eerste deploy
-
-1. Push de code naar een GitHub repo.
-2. Ga naar https://vercel.com en log in.
-3. Klik op **Add New… → Project** en kies de repo.
-4. Bij *Configure Project* hoef je niets aan te passen — Vercel herkent Next.js automatisch.
-5. Voeg de environment variabelen toe via **Settings → Environment Variables**. Minimum:
-   - `DATABASE_URL`
-   - `NEXT_PUBLIC_BRAND_NAME`
-   - `NEXT_PUBLIC_BRAND_SHORT`
-   - `NEXT_PUBLIC_SHOPS_CONFIG`
-   - `NEXT_PUBLIC_BASE_URL` (zet dit op je Vercel-URL, bijv. `https://jouw-project.vercel.app`)
-   - `CRON_SECRET`
-   - en optioneel de SMTP- en GitHub-vars uit §6 en §7.
-
-   Zorg dat elk variabele bij **Production**, **Preview** én **Development** wordt aangevinkt (tenzij je expliciet onderscheid wilt).
-6. Klik op **Deploy**.
-
-### 8.2 Eigen domein
-
-1. Onder **Settings → Domains** voeg je je eigen domein toe (bijv. `indexing.mijnmerk.nl`).
-2. Volg de DNS-instructies die Vercel toont.
-3. Update `NEXT_PUBLIC_BASE_URL` in de env-vars naar het nieuwe domein, en redeploy.
-
-### 8.3 Latere wijzigingen
-
-Iedere `git push` naar de hoofdbranch (meestal `main`) triggert automatisch een nieuwe deploy. Voor preview-deploys gebruik je een feature branch.
-
----
-
-## 9. Database-migraties
-
-De map `migrations/` bevat SQL-bestanden die in volgorde uitgevoerd moeten worden:
-
-```
-migrations/
-├── 001_email_tables.sql
-├── 002_email_subscribers.sql
-├── 003_subscriber_schedules.sql
-├── 004_priority_urls.sql
-└── 005_push_priority.sql
-```
-
-`004` en `005` worden ook door de Python-tool aangemaakt via `init_db()`; draai
-je die tool al, dan staan die tabellen er waarschijnlijk al.
-
-### Optie A: via de Neon SQL Editor (eenvoudigste)
-
-1. Ga naar je Neon-project op https://console.neon.tech.
-2. Open links **SQL Editor**.
-3. Open `migrations/001_email_tables.sql` in je editor, kopieer de inhoud, plak in de SQL editor en klik op **Run**.
-4. Herhaal voor `002_…` tot en met `005_…`.
-
-### Optie B: via de command line
-
-Met `psql` (Postgres command line tool):
-
-```bash
-# Vervang $DATABASE_URL door je echte Neon connection string
-psql "$DATABASE_URL" -f migrations/001_email_tables.sql
-psql "$DATABASE_URL" -f migrations/002_email_subscribers.sql
-psql "$DATABASE_URL" -f migrations/003_subscriber_schedules.sql
-psql "$DATABASE_URL" -f migrations/004_priority_urls.sql
-psql "$DATABASE_URL" -f migrations/005_push_priority.sql
-```
-
-Of in één commando:
-
-```bash
-for f in migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
-```
-
----
-
-## 10. Veelvoorkomende problemen
-
-### "Database niet beschikbaar"
-
-- Controleer of `DATABASE_URL` is ingevuld én correct.
-- Controleer of de Neon-database aanstaat (gratis databases gaan in slaap maar starten automatisch weer op).
-- Test je connection string op de command line: `psql "$DATABASE_URL" -c "SELECT 1;"`
-
-### "Nog geen data"
-
-Het dashboard ziet wel een database, maar nog geen records. Twee oorzaken:
-
-1. De pipeline heeft nog niet gedraaid → laat 'm minstens één keer draaien.
-2. De `NEXT_PUBLIC_SHOPS_CONFIG`-IDs komen niet overeen met wat de pipeline schrijft. Open de Neon SQL editor en run:
-   ```sql
-   SELECT DISTINCT shop_id FROM urls;
-   ```
-   en check of die `shop_id`'s exact overeenkomen met de `id`-velden in je config.
-
-### Logo verschijnt niet
-
-- Heb je de bestanden in `public/` echt vervangen? (Niet in een submap.)
-- Bestandsnaam moet exact `logo.svg` resp. `logo-email.png` zijn.
-- Hard refresh in de browser (Cmd+Shift+R / Ctrl+Shift+R) — service workers cachen oude versies.
-
-### E-mail wordt niet verstuurd
-
-- Staan `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` en `EMAIL_FROM` goed? De foutmelding in het verzendlog op **Instellingen** noemt de ontbrekende variabele.
-- Klopt de combinatie van poort en TLS (`587` met STARTTLS, `465` met `SMTP_SECURE`)?
-- Mag het afzenderadres via deze maildienst versturen (SPF/DKIM, geverifieerde afzender)?
-- Bekijk de logs op Vercel onder **Deployments → Functions → email-scheduler**.
-
-### "GITHUB_PAT env var ontbreekt"
-
-Je hebt de quick-trigger pagina geopend zonder dat de GitHub-vars zijn ingevuld. Vul ze in (§7) of negeer de melding — de rest van het dashboard werkt gewoon.
-
----
-
-## 11. Lokaal ontwikkelen
-
-```bash
-npm run dev      # start de dev server op http://localhost:3000
-npm run build    # productie-build (handig om te checken of alles compileert)
-npm run start    # serveert de productie-build lokaal
-npm run lint     # ESLint
-```
-
-De dev server herlaadt automatisch zodra je een bestand opslaat. Wijzigingen in env-variabelen vragen een herstart.
-
-### Tech stack
-
-- **Next.js 16** (App Router, React 19)
-- **Tailwind CSS 4** met CSS-variabelen voor theming
-- **Neon Postgres** met de `@neondatabase/serverless` driver
-- **React Email** voor de mailtemplates, **Nodemailer** voor de verzending
-- **Recharts** voor de grafieken
-- **Framer Motion** voor de animaties
-
-### Belangrijke mappen
-
-```
-src/
-├── app/                 # Pages (App Router) en API routes
-│   ├── api/             # Endpoints (cron, e-mail, trigger)
-│   ├── instellingen/    # Beheerpagina (abonnees, schedules, trigger)
-│   ├── shop/[shopId]/   # Detailpagina per webshop
-│   ├── uitleg/          # Help-pagina
-│   └── uitschrijven/    # Unsubscribe-pagina voor mailrapporten
-├── components/          # Charts, kaarten, formulieren
-└── lib/
-    ├── db.ts            # Database queries
-    ├── email/           # Mail-rendering, scheduling, abonnees
-    ├── github-trigger.ts
-    └── shops.ts         # Webshop-config (leest NEXT_PUBLIC_SHOPS_CONFIG)
-```
+[MIT](LICENSE) · [Changelog](CHANGELOG.md) · [Google Indexing Tool](https://github.com/Dutchtoysgroup/google-indexing-tool) · [Alle projecten](https://www.svendijk.com/open-source)
